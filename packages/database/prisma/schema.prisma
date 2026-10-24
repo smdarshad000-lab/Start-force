@@ -1,0 +1,102 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model idea_access {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  idea_id    String   @db.Uuid
+  user_id    String   @db.Uuid
+  status     String   @default("PENDING")
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  ideas      ideas    @relation(fields: [idea_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "idea_access_idea_id_ideas_id_fk")
+  users      users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "idea_access_user_id_users_id_fk")
+
+  @@unique([idea_id, user_id], map: "idea_access_idea_user_unique")
+  @@index([user_id, status], map: "idea_access_user_status_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ideas {
+  id                      String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  owner_id                String           @db.Uuid
+  title                   String
+  description             String
+  category                String
+  stage                   String
+  problem_statement       String
+  target_users            String
+  current_solution        String
+  problem_evidence        String
+  solution_description    String
+  how_it_works            String
+  unique_value            String
+  created_at              DateTime         @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime         @default(now()) @db.Timestamptz(6)
+  status                  String           @default("DRAFT")
+  current_step            Int              @default(1)
+  technology_approach     String           @default("")
+  technology_domain       String           @default("")
+  technology_readiness    String           @default("")
+  required_technology     String           @default("")
+  existing_implementation String           @default("")
+  validation_method       String           @default("")
+  validation_audience     String           @default("")
+  validation_sample_size  String           @default("")
+  validation_findings     String           @default("")
+  validation_evidence     String           @default("")
+  collaboration_needs     Json             @default("[]")
+  funding                 Json             @default("{\"type\": \"\", \"amount\": \"\", \"purpose\": \"\", \"resources\": [], \"needsFunding\": \"\"}")
+  visibility              String           @default("Private")
+  idea_access             idea_access[]
+  users                   users            @relation(fields: [owner_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "ideas_owner_id_users_id_fk")
+  research_items          research_items[]
+
+  @@index([owner_id, updated_at], map: "ideas_owner_updated_idx")
+  @@index([status, visibility, created_at], map: "ideas_status_visibility_created_idx")
+}
+
+model research_items {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  idea_id    String   @db.Uuid
+  type       String
+  title      String
+  url        String?
+  source     String?
+  year       Int?
+  relevance  String
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  ideas      ideas    @relation(fields: [idea_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "research_items_idea_id_ideas_id_fk")
+
+  @@index([idea_id])
+}
+
+model sessions {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String   @db.Uuid
+  token      String   @unique(map: "sessions_token_unique")
+  expires_at DateTime @db.Timestamptz(6)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  users      users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "sessions_user_id_users_id_fk")
+
+  @@index([user_id])
+}
+
+model users {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name          String
+  email         String        @unique(map: "users_email_unique")
+  created_at    DateTime      @default(now()) @db.Timestamptz(6)
+  password_hash String
+  updated_at    DateTime      @default(now()) @db.Timestamptz(6)
+  idea_access   idea_access[]
+  ideas         ideas[]
+  sessions      sessions[]
+}

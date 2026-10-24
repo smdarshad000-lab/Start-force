@@ -16,6 +16,7 @@ import { env } from './config/env.js';
 import {
   db,
   pool,
+  prisma,
 } from './database.js';
 
 import {
@@ -230,6 +231,7 @@ app.use(
         return {
           db,
           pool,
+          prisma,
 
           sessionToken,
 

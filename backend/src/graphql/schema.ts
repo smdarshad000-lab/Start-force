@@ -1,4 +1,7 @@
-﻿import type { pool } from '../database.js';
+﻿import type {
+  pool,
+  prisma,
+} from '../database.js';
 
 import {
   getCurrentUser,
@@ -16,6 +19,7 @@ type DatabaseQueryClient = Pick<
 
 type GraphQLContext = {
   pool: DatabasePool;
+  prisma: typeof prisma;
   sessionToken?: string;
   setSessionCookie?: (token: string) => void;
   clearSessionCookie?: () => void;
@@ -461,31 +465,25 @@ export const resolvers = {
         new Date().toISOString(),
     }),
 
-    databaseStatus: async (
-      _parent: unknown,
-      _args: unknown,
-      context: GraphQLContext,
-    ) => {
-      const usersResult =
-        await context.pool.query(
-          'SELECT COUNT(*)::int AS count FROM users',
-        );
+    
+databaseStatus: async (
+  _parent: unknown,
+  _args: unknown,
+  context: GraphQLContext,
+) => {
+  const [usersCount, ideasCount] =
+    await Promise.all([
+      context.prisma.users.count(),
+      context.prisma.ideas.count(),
+    ]);
 
-      const ideasResult =
-        await context.pool.query(
-          'SELECT COUNT(*)::int AS count FROM ideas',
-        );
+  return {
+    connected: true,
+    usersCount,
+    ideasCount,
+  };
+},
 
-      return {
-        connected: true,
-        usersCount: Number(
-          usersResult.rows[0]?.count ?? 0,
-        ),
-        ideasCount: Number(
-          ideasResult.rows[0]?.count ?? 0,
-        ),
-      };
-    },
 
     currentUser: async (
       _parent: unknown,
@@ -727,62 +725,55 @@ export const resolvers = {
       return result.rows;
     },
 
-    ideas: async (
-      _parent: unknown,
-      _args: unknown,
-      context: GraphQLContext,
-    ) => {
-      const result =
-        await context.pool.query(
-          `
-            SELECT
-              id,
-              owner_id AS "ownerId",
-              status,
-              visibility,
-              current_step AS "currentStep",
-
-              title,
-              description,
-              category,
-              stage,
-
-              problem_statement AS "problemStatement",
-              target_users AS "targetUsers",
-              current_solution AS "currentSolution",
-              problem_evidence AS "problemEvidence",
-
-              solution_description AS "solutionDescription",
-              how_it_works AS "howItWorks",
-              unique_value AS "uniqueValue",
-
-              technology_approach AS "technologyApproach",
-              technology_domain AS "technologyDomain",
-              technology_readiness AS "technologyReadiness",
-              required_technology AS "requiredTechnology",
-              existing_implementation AS "existingImplementation",
-
-              validation_method AS "validationMethod",
-              validation_audience AS "validationAudience",
-              validation_sample_size AS "validationSampleSize",
-              validation_findings AS "validationFindings",
-              validation_evidence AS "validationEvidence",
-
-              collaboration_needs AS "collaborationNeeds",
-              funding,
-
-              created_at AS "createdAt",
-              updated_at AS "updatedAt"
-
-            FROM ideas
-            WHERE status = 'PUBLISHED'
-              AND visibility = 'Public'
-            ORDER BY created_at DESC
-          `,
-        );
-
-      return result.rows;
+    
+ideas: async (
+  _parent: unknown,
+  _args: unknown,
+  context: GraphQLContext,
+) => {
+  const records = await context.prisma.ideas.findMany({
+    where: {
+      status: 'PUBLISHED',
+      visibility: 'Public',
     },
+    orderBy: {
+      created_at: 'desc',
+    },
+  });
+
+  return records.map((idea) => ({
+    ...idea,
+    ownerId: idea.owner_id,
+    currentStep: idea.current_step,
+
+    problemStatement: idea.problem_statement,
+    targetUsers: idea.target_users,
+    currentSolution: idea.current_solution,
+    problemEvidence: idea.problem_evidence,
+
+    solutionDescription: idea.solution_description,
+    howItWorks: idea.how_it_works,
+    uniqueValue: idea.unique_value,
+
+    technologyApproach: idea.technology_approach,
+    technologyDomain: idea.technology_domain,
+    technologyReadiness: idea.technology_readiness,
+    requiredTechnology: idea.required_technology,
+    existingImplementation: idea.existing_implementation,
+
+    validationMethod: idea.validation_method,
+    validationAudience: idea.validation_audience,
+    validationSampleSize: idea.validation_sample_size,
+    validationFindings: idea.validation_findings,
+    validationEvidence: idea.validation_evidence,
+
+    collaborationNeeds: idea.collaboration_needs,
+
+    createdAt: idea.created_at,
+    updatedAt: idea.updated_at,
+  }));
+},
+
 
     idea: async (
       _parent: unknown,
