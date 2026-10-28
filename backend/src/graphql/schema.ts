@@ -1,4 +1,4 @@
-﻿import type {
+import type {
   pool,
   prisma,
 } from '../database.js';
@@ -568,73 +568,93 @@ databaseStatus: async (
       return result.rows[0] ?? null;
     },
 
+    /**
+     * @resolver Query.myIdeas
+     *
+     * @description
+     * Retrieves every startup idea owned by the authenticated user.
+     *
+     * @database PostgreSQL
+     * @orm Prisma
+     * @consumer Profile.tsx, MyIdeas.tsx, Build.tsx
+     *
+     * @security
+     * Ownership is enforced directly in the database query.
+     * Anonymous requests return an empty list.
+     *
+     * @remarks
+     * Your ideas, your rules. The database agrees.
+     */
     myIdeas: async (
       _parent: unknown,
       _args: unknown,
       context: GraphQLContext,
     ) => {
-      const currentUser =
-        await getCurrentUser(
-          context.pool,
-          context.sessionToken,
-        );
+      // Step 1: Validate the current session.
+      // A cookie is evidence, not proof, until the server checks it.
+      const currentUser = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
 
+      // Step 2: Never expose personal ideas to anonymous visitors.
       if (!currentUser) {
         return [];
       }
 
-      const result =
-        await context.pool.query(
-          `
-            SELECT
-              id,
-              owner_id AS "ownerId",
-              status,
-              visibility,
-              current_step AS "currentStep",
+      // Step 3: Retrieve only records belonging to this account.
+      // Prisma handles the query; PostgreSQL stores the truth.
+      const records = await context.prisma.ideas.findMany({
+        where: {
+          owner_id: currentUser.id,
+        },
+        orderBy: {
+          updated_at: 'desc',
+        },
+      });
 
-              title,
-              description,
-              category,
-              stage,
+      // Step 4: Preserve the existing GraphQL field names.
+      // Database columns use snake_case; GraphQL uses camelCase.
+      return records.map((idea) => ({
+        id: idea.id,
+        ownerId: idea.owner_id,
+        status: idea.status,
+        visibility: idea.visibility,
+        currentStep: idea.current_step,
 
-              problem_statement AS "problemStatement",
-              target_users AS "targetUsers",
-              current_solution AS "currentSolution",
-              problem_evidence AS "problemEvidence",
+        title: idea.title,
+        description: idea.description,
+        category: idea.category,
+        stage: idea.stage,
 
-              solution_description AS "solutionDescription",
-              how_it_works AS "howItWorks",
-              unique_value AS "uniqueValue",
+        problemStatement: idea.problem_statement,
+        targetUsers: idea.target_users,
+        currentSolution: idea.current_solution,
+        problemEvidence: idea.problem_evidence,
 
-              technology_approach AS "technologyApproach",
-              technology_domain AS "technologyDomain",
-              technology_readiness AS "technologyReadiness",
-              required_technology AS "requiredTechnology",
-              existing_implementation AS "existingImplementation",
+        solutionDescription: idea.solution_description,
+        howItWorks: idea.how_it_works,
+        uniqueValue: idea.unique_value,
 
-              validation_method AS "validationMethod",
-              validation_audience AS "validationAudience",
-              validation_sample_size AS "validationSampleSize",
-              validation_findings AS "validationFindings",
-              validation_evidence AS "validationEvidence",
+        technologyApproach: idea.technology_approach,
+        technologyDomain: idea.technology_domain,
+        technologyReadiness: idea.technology_readiness,
+        requiredTechnology: idea.required_technology,
+        existingImplementation: idea.existing_implementation,
 
-              collaboration_needs AS "collaborationNeeds",
-              funding,
+        validationMethod: idea.validation_method,
+        validationAudience: idea.validation_audience,
+        validationSampleSize: idea.validation_sample_size,
+        validationFindings: idea.validation_findings,
+        validationEvidence: idea.validation_evidence,
 
-              created_at AS "createdAt",
-              updated_at AS "updatedAt"
+        collaborationNeeds: idea.collaboration_needs,
+        funding: idea.funding,
 
-            FROM ideas
-            WHERE owner_id = $1
-            ORDER BY updated_at DESC
-          `,
-          [currentUser.id],
-        );
-
-      return result.rows;
+        createdAt: idea.created_at,
+        updatedAt: idea.updated_at,
+      }));
     },
-
     archivedIdeas: async (
       _parent: unknown,
       _args: unknown,

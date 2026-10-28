@@ -1,0 +1,97 @@
+﻿/**
+ * @module StartForceGraphQLSchema
+ * @description
+ * Defines the public GraphQL contract and the resolvers that connect
+ * Start-Force's React frontend to PostgreSQL.
+ *
+ * @architecture React -> Apollo GraphQL -> Prisma / PostgreSQL
+ * @migration The existing pg pool remains in use for authentication,
+ * access-request mutations and transactional draft saving until those
+ * operations have been individually migrated and regression-tested.
+ *
+ * @security Authorization is enforced server-side, never by hiding
+ * buttons in the browser. Privacy is a feature, not a suggestion.
+ */
+
+import type {
+  pool,
+  prisma,
+} from '../database.js';
+
+import {
+  getCurrentUser,
+  loginUser,
+  logoutUser,
+  registerUser,
+} from '../auth/service.js';
+
+type DatabasePool = typeof pool;
+
+type DatabaseQueryClient = Pick<
+  DatabasePool,
+  'query'
+>;
+
+type GraphQLContext = {
+  pool: DatabasePool;
+  prisma: typeof prisma;
+  sessionToken?: string;
+  setSessionCookie?: (token: string) => void;
+  clearSessionCookie?: () => void;
+};
+
+type IdeaStage =
+  | 'Research'
+  | 'Prototype'
+  | 'MVP'
+  | 'Startup';
+
+type ResearchInput = {
+  type: string;
+  title: string;
+  url?: string | null;
+  source?: string | null;
+  year?: number | null;
+  relevance: string;
+};
+
+type CollaborationNeedInput = {
+  id?: string;
+  role: string;
+  responsibilities: string;
+  skills: string;
+  openings: string;
+  collaborationType: string;
+};
+
+type ResourceNeedInput = {
+  id?: string;
+  type: string;
+  description: string;
+};
+
+type FundingInput = {
+  needsFunding: string;
+  amount: string;
+  type: string;
+  purpose: string;
+  resources: ResourceNeedInput[];
+};
+
+type SaveDraftInput = {
+  ideaId?: string | null;
+  visibility?: 'Public' | 'Limited' | 'Private';
+  title: string;
+  description: string;
+  category: string;
+  stage: IdeaStage;
+
+  problemStatement: string;
+  targetUsers: string;
+  currentSolution: string;
+  problemEvidence: string;
+
+  solutionDescription: string;
+  howItWorks: string;
+  uniqueValue: string;
+};
