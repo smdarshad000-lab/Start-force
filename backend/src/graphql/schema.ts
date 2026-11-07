@@ -795,86 +795,104 @@ ideas: async (
 },
 
 
+    /**
+     * @resolver Query.idea
+     *
+     * @description
+     * Retrieves a startup idea by ID with authorization.
+     *
+     * @database PostgreSQL
+     * @orm Prisma
+     *
+     * @security
+     * Public: Published ideas are visible to everyone.
+     * Owner: Owners may access their own records.
+     * Limited: Approved users may access Published/Limited ideas.
+     *
+     * @remarks
+     * A login is not a backstage pass to everyone's ideas.
+     */
     idea: async (
       _parent: unknown,
       args: { id: string },
       context: GraphQLContext,
     ) => {
-      const currentUser =
-        await getCurrentUser(
-          context.pool,
-          context.sessionToken,
-        );
+      // Step 1: Identify the current user.
+      const currentUser = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
 
-      const result =
-        await context.pool.query(
-          `
-            SELECT
-              id,
-              owner_id AS "ownerId",
-              status,
-              visibility,
-              current_step AS "currentStep",
+      // Step 2: Build authorization conditions.
+      // Only records satisfying one condition may be retrieved.
+      const record = await context.prisma.ideas.findFirst({
+        where: {
+          id: args.id,
+          OR: [
+            {
+              status: 'PUBLISHED',
+              visibility: 'Public',
+            },
+            ...(currentUser
+              ? [
+                  {
+                    owner_id: currentUser.id,
+                  },
+                  {
+                    status: 'PUBLISHED',
+                    visibility: 'Limited',
+                    idea_access: {
+                      some: {
+                        user_id: currentUser.id,
+                        status: 'APPROVED',
+                      },
+                    },
+                  },
+                ]
+              : []),
+          ],
+        },
+      });
 
-              title,
-              description,
-              category,
-              stage,
+      // Step 3: Hide inaccessible or nonexistent records.
+      if (!record) {
+        return null;
+      }
 
-              problem_statement AS "problemStatement",
-              target_users AS "targetUsers",
-              current_solution AS "currentSolution",
-              problem_evidence AS "problemEvidence",
+      // Step 4: Convert PostgreSQL names to GraphQL names.
+      return {
+        ...record,
+        ownerId: record.owner_id,
+        currentStep: record.current_step,
 
-              solution_description AS "solutionDescription",
-              how_it_works AS "howItWorks",
-              unique_value AS "uniqueValue",
+        problemStatement: record.problem_statement,
+        targetUsers: record.target_users,
+        currentSolution: record.current_solution,
+        problemEvidence: record.problem_evidence,
 
-              technology_approach AS "technologyApproach",
-              technology_domain AS "technologyDomain",
-              technology_readiness AS "technologyReadiness",
-              required_technology AS "requiredTechnology",
-              existing_implementation AS "existingImplementation",
+        solutionDescription: record.solution_description,
+        howItWorks: record.how_it_works,
+        uniqueValue: record.unique_value,
 
-              validation_method AS "validationMethod",
-              validation_audience AS "validationAudience",
-              validation_sample_size AS "validationSampleSize",
-              validation_findings AS "validationFindings",
-              validation_evidence AS "validationEvidence",
+        technologyApproach: record.technology_approach,
+        technologyDomain: record.technology_domain,
+        technologyReadiness: record.technology_readiness,
+        requiredTechnology: record.required_technology,
+        existingImplementation: record.existing_implementation,
 
-              collaboration_needs AS "collaborationNeeds",
-              funding,
+        validationMethod: record.validation_method,
+        validationAudience: record.validation_audience,
+        validationSampleSize: record.validation_sample_size,
+        validationFindings: record.validation_findings,
+        validationEvidence: record.validation_evidence,
 
-              created_at AS "createdAt",
-              updated_at AS "updatedAt"
+        collaborationNeeds: record.collaboration_needs,
+        funding: record.funding,
 
-            FROM ideas
-
-            WHERE id = $1
-              AND (
-                (status = 'PUBLISHED' AND visibility = 'Public')
-                OR owner_id = $2
-                OR (
-                  status = 'PUBLISHED'
-                  AND visibility = 'Limited'
-                  AND EXISTS (
-                    SELECT 1
-                    FROM idea_access AS ia
-                    WHERE ia.idea_id = ideas.id
-                      AND ia.user_id = $2
-                      AND ia.status = 'APPROVED'
-                  )
-                )
-              )
-
-            LIMIT 1
-          `,
-          [args.id, currentUser?.id ?? null],
-        );
-
-      return result.rows[0] ?? null;
+        createdAt: record.created_at,
+        updatedAt: record.updated_at,
+      };
     },
-
     myIdeaAccessRequests: async (
       _parent: unknown,
       args: { ideaId?: string | null },
@@ -1722,34 +1740,45 @@ ideas: async (
         idea.updatedAt,
       ),
 
+    /**
+     * @resolver Idea.research
+     *
+     * @description
+     * Retrieves research records associated with an idea.
+     *
+     * @database PostgreSQL / research_items
+     * @orm Prisma
+     *
+     * @security
+     * Research is resolved through an authorized parent idea.
+     */
     research: async (
-      idea: {
-        id: string;
-      },
+      idea: { id: string },
       _args: unknown,
       context: GraphQLContext,
     ) => {
-      const result =
-        await context.pool.query(
-          `
-            SELECT
-              id,
-              type,
-              title,
-              url,
-              source,
-              year,
-              relevance
-            FROM research_items
-            WHERE idea_id = $1
-            ORDER BY created_at ASC
-          `,
-          [idea.id],
-        );
+      // The parent idea has already passed its access checks.
+      const records = await context.prisma.research_items.findMany({
+        where: {
+          idea_id: idea.id,
+        },
 
-      return result.rows;
+        // Preserve the original SQL ordering.
+        orderBy: {
+          created_at: 'asc',
+        },
+      });
+
+      return records.map((item) => ({
+        id: item.id,
+        type: item.type,
+        title: item.title,
+        url: item.url,
+        source: item.source,
+        year: item.year,
+        relevance: item.relevance,
+      }));
     },
-
     collaborationNeeds: (
       idea: {
         collaborationNeeds:
