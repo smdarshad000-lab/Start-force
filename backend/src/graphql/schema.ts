@@ -496,78 +496,91 @@ databaseStatus: async (
       );
     },
 
+    /**
+     * @resolver Query.myDraft
+     *
+     * @description
+     * Retrieves the most recently updated draft belonging
+     * to the authenticated user.
+     *
+     * @database PostgreSQL / ideas
+     * @orm Prisma
+     * @consumer Build.tsx
+     *
+     * @security
+     * Only the owner can retrieve their draft.
+     * Anonymous requests return null.
+     *
+     * @remarks
+     * Great ideas start as drafts.
+     * Even billion-dollar startups had a version zero.
+     */
     myDraft: async (
       _parent: unknown,
       _args: unknown,
       context: GraphQLContext,
     ) => {
-      const currentUser =
-        await getCurrentUser(
-          context.pool,
-          context.sessionToken,
-        );
+      // Step 1: Validate the current session.
+      const currentUser = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
 
+      // Step 2: Anonymous users cannot retrieve private drafts.
       if (!currentUser) {
         return null;
       }
 
-      const result =
-        await context.pool.query(
-          `
-            SELECT
-              id,
-              owner_id AS "ownerId",
-              status,
-              visibility,
-              current_step AS "currentStep",
+      // Step 3: Find the user's most recently updated draft.
+      const record = await context.prisma.ideas.findFirst({
+        where: {
+          owner_id: currentUser.id,
+          status: 'DRAFT',
+        },
+        orderBy: {
+          updated_at: 'desc',
+        },
+      });
 
-              title,
-              description,
-              category,
-              stage,
+      // Step 4: Return null if no draft exists.
+      if (!record) {
+        return null;
+      }
 
-              problem_statement AS "problemStatement",
-              target_users AS "targetUsers",
-              current_solution AS "currentSolution",
-              problem_evidence AS "problemEvidence",
+      // Step 5: Preserve GraphQL's camelCase field names.
+      return {
+        ...record,
+        ownerId: record.owner_id,
+        currentStep: record.current_step,
 
-              solution_description AS "solutionDescription",
-              how_it_works AS "howItWorks",
-              unique_value AS "uniqueValue",
+        problemStatement: record.problem_statement,
+        targetUsers: record.target_users,
+        currentSolution: record.current_solution,
+        problemEvidence: record.problem_evidence,
 
-              technology_approach AS "technologyApproach",
-              technology_domain AS "technologyDomain",
-              technology_readiness AS "technologyReadiness",
-              required_technology AS "requiredTechnology",
-              existing_implementation AS "existingImplementation",
+        solutionDescription: record.solution_description,
+        howItWorks: record.how_it_works,
+        uniqueValue: record.unique_value,
 
-              validation_method AS "validationMethod",
-              validation_audience AS "validationAudience",
-              validation_sample_size AS "validationSampleSize",
-              validation_findings AS "validationFindings",
-              validation_evidence AS "validationEvidence",
+        technologyApproach: record.technology_approach,
+        technologyDomain: record.technology_domain,
+        technologyReadiness: record.technology_readiness,
+        requiredTechnology: record.required_technology,
+        existingImplementation: record.existing_implementation,
 
-              collaboration_needs AS "collaborationNeeds",
-              funding,
+        validationMethod: record.validation_method,
+        validationAudience: record.validation_audience,
+        validationSampleSize: record.validation_sample_size,
+        validationFindings: record.validation_findings,
+        validationEvidence: record.validation_evidence,
 
-              created_at AS "createdAt",
-              updated_at AS "updatedAt"
+        collaborationNeeds: record.collaboration_needs,
+        funding: record.funding,
 
-            FROM ideas
-
-            WHERE owner_id = $1
-              AND status = 'DRAFT'
-
-            ORDER BY updated_at DESC
-
-            LIMIT 1
-          `,
-          [currentUser.id],
-        );
-
-      return result.rows[0] ?? null;
+        createdAt: record.created_at,
+        updatedAt: record.updated_at,
+      };
     },
-
     /**
      * @resolver Query.myIdeas
      *
@@ -655,74 +668,86 @@ databaseStatus: async (
         updatedAt: idea.updated_at,
       }));
     },
+    /**
+     * @resolver Query.archivedIdeas
+     *
+     * @description
+     * Retrieves archived startup ideas owned by the
+     * authenticated user.
+     *
+     * @database PostgreSQL / ideas
+     * @orm Prisma
+     * @consumer MyIdeas.tsx
+     *
+     * @security
+     * Only the owner can retrieve their archived ideas.
+     * Anonymous requests return an empty list.
+     *
+     * @remarks
+     * Archived does not mean forgotten.
+     * Some ideas are simply waiting for their comeback.
+     */
     archivedIdeas: async (
       _parent: unknown,
       _args: unknown,
       context: GraphQLContext,
     ) => {
-      const currentUser =
-        await getCurrentUser(
-          context.pool,
-          context.sessionToken,
-        );
+      // Step 1: Validate the current session.
+      const currentUser = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
 
+      // Step 2: No authenticated user means no personal archive.
       if (!currentUser) {
         return [];
       }
 
-      const result =
-        await context.pool.query(
-          `
-            SELECT
-              id,
-              owner_id AS "ownerId",
-              status,
-              visibility,
-              current_step AS "currentStep",
+      // Step 3: Retrieve only archived ideas owned by this user.
+      const records = await context.prisma.ideas.findMany({
+        where: {
+          owner_id: currentUser.id,
+          status: 'ARCHIVED',
+        },
+        orderBy: {
+          updated_at: 'desc',
+        },
+      });
 
-              title,
-              description,
-              category,
-              stage,
+      // Step 4: Convert database columns into GraphQL fields.
+      return records.map((idea) => ({
+        ...idea,
+        ownerId: idea.owner_id,
+        currentStep: idea.current_step,
 
-              problem_statement AS "problemStatement",
-              target_users AS "targetUsers",
-              current_solution AS "currentSolution",
-              problem_evidence AS "problemEvidence",
+        problemStatement: idea.problem_statement,
+        targetUsers: idea.target_users,
+        currentSolution: idea.current_solution,
+        problemEvidence: idea.problem_evidence,
 
-              solution_description AS "solutionDescription",
-              how_it_works AS "howItWorks",
-              unique_value AS "uniqueValue",
+        solutionDescription: idea.solution_description,
+        howItWorks: idea.how_it_works,
+        uniqueValue: idea.unique_value,
 
-              technology_approach AS "technologyApproach",
-              technology_domain AS "technologyDomain",
-              technology_readiness AS "technologyReadiness",
-              required_technology AS "requiredTechnology",
-              existing_implementation AS "existingImplementation",
+        technologyApproach: idea.technology_approach,
+        technologyDomain: idea.technology_domain,
+        technologyReadiness: idea.technology_readiness,
+        requiredTechnology: idea.required_technology,
+        existingImplementation: idea.existing_implementation,
 
-              validation_method AS "validationMethod",
-              validation_audience AS "validationAudience",
-              validation_sample_size AS "validationSampleSize",
-              validation_findings AS "validationFindings",
-              validation_evidence AS "validationEvidence",
+        validationMethod: idea.validation_method,
+        validationAudience: idea.validation_audience,
+        validationSampleSize: idea.validation_sample_size,
+        validationFindings: idea.validation_findings,
+        validationEvidence: idea.validation_evidence,
 
-              collaboration_needs AS "collaborationNeeds",
-              funding,
+        collaborationNeeds: idea.collaboration_needs,
+        funding: idea.funding,
 
-              created_at AS "createdAt",
-              updated_at AS "updatedAt"
-
-            FROM ideas
-            WHERE owner_id = $1
-              AND status = 'ARCHIVED'
-            ORDER BY updated_at DESC
-          `,
-          [currentUser.id],
-        );
-
-      return result.rows;
+        createdAt: idea.created_at,
+        updatedAt: idea.updated_at,
+      }));
     },
-
     users: async (
       _parent: unknown,
       _args: unknown,
@@ -893,83 +918,121 @@ ideas: async (
         updatedAt: record.updated_at,
       };
     },
+    /**
+     * @resolver Query.myIdeaAccessRequests
+     *
+     * @description
+     * Returns access requests submitted for startup ideas
+     * owned by the authenticated user.
+     *
+     * @database PostgreSQL / idea_access
+     * @orm Prisma
+     *
+     * @security
+     * Only requests for the owner's Published/Limited
+     * ideas may be retrieved.
+     *
+     * @remarks
+     * The idea owner decides who gets through the door.
+     */
     myIdeaAccessRequests: async (
       _parent: unknown,
       args: { ideaId?: string | null },
       context: GraphQLContext,
     ) => {
-      const currentUser =
-        await getCurrentUser(
-          context.pool,
-          context.sessionToken,
-        );
+      // Step 1: Validate the current session.
+      const currentUser = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
 
+      // Step 2: Anonymous visitors cannot view access requests.
       if (!currentUser) {
         return [];
       }
 
-      const result =
-        await context.pool.query(
-          `
-            SELECT
-              ia.id,
-              ia.idea_id AS "ideaId",
-              ia.user_id AS "userId",
-              ia.status,
-              ia.created_at AS "createdAt",
-              ia.updated_at AS "updatedAt"
-            FROM idea_access AS ia
-            JOIN ideas AS i
-              ON i.id = ia.idea_id
-            WHERE i.owner_id = $1
-              AND i.visibility = 'Limited'
-              AND i.status = 'PUBLISHED'
-              AND ($2::uuid IS NULL OR ia.idea_id = $2)
-            ORDER BY ia.created_at DESC
-          `,
-          [currentUser.id, args.ideaId ?? null],
-        );
+      // Step 3: Filter requests through the related idea.
+      // This enforces ownership directly in PostgreSQL.
+      const records = await context.prisma.idea_access.findMany({
+        where: {
+          ...(args.ideaId ? { idea_id: args.ideaId } : {}),
+          ideas: {
+            owner_id: currentUser.id,
+            status: 'PUBLISHED',
+            visibility: 'Limited',
+          },
+        },
+        orderBy: {
+          created_at: 'desc',
+        },
+      });
 
-      return result.rows;
+      // Step 4: Preserve GraphQL field naming conventions.
+      return records.map((request) => ({
+        id: request.id,
+        ideaId: request.idea_id,
+        userId: request.user_id,
+        status: request.status,
+        createdAt: request.created_at,
+        updatedAt: request.updated_at,
+      }));
     },
 
+    /**
+     * @resolver Query.myIdeaAccessStatus
+     *
+     * @description
+     * Retrieves the current user's access-request status
+     * for a specific startup idea.
+     *
+     * @database PostgreSQL / idea_access
+     * @orm Prisma
+     *
+     * @security
+     * Users can inspect only their own access requests.
+     *
+     * @remarks
+     * You can check your application status.
+     * You cannot check everyone else's.
+     */
     myIdeaAccessStatus: async (
       _parent: unknown,
       args: { ideaId: string },
       context: GraphQLContext,
     ) => {
-      const currentUser =
-        await getCurrentUser(
-          context.pool,
-          context.sessionToken,
-        );
+      // Step 1: Resolve the authenticated user.
+      const currentUser = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
 
       if (!currentUser) {
         return null;
       }
 
-      const result =
-        await context.pool.query(
-          `
-            SELECT
-              ia.id,
-              ia.idea_id AS "ideaId",
-              ia.user_id AS "userId",
-              ia.status,
-              ia.created_at AS "createdAt",
-              ia.updated_at AS "updatedAt"
-            FROM idea_access AS ia
-            WHERE ia.idea_id = $1
-              AND ia.user_id = $2
-            LIMIT 1
-          `,
-          [args.ideaId, currentUser.id],
-        );
+      // Step 2: Retrieve the request for this user and idea.
+      const record = await context.prisma.idea_access.findFirst({
+        where: {
+          idea_id: args.ideaId,
+          user_id: currentUser.id,
+        },
+      });
 
-      return result.rows[0] ?? null;
+      if (!record) {
+        return null;
+      }
+
+      // Step 3: Return the GraphQL-compatible response.
+      return {
+        id: record.id,
+        ideaId: record.idea_id,
+        userId: record.user_id,
+        status: record.status,
+        createdAt: record.created_at,
+        updatedAt: record.updated_at,
+      };
     },
   },
-
   Mutation: {
     register: async (
       _parent: unknown,
@@ -1037,16 +1100,35 @@ ideas: async (
       return true;
     },
 
+    /**
+     * @resolver Mutation.archiveIdea
+     *
+     * @description
+     * Archives a startup idea owned by the authenticated user.
+     *
+     * @database PostgreSQL / ideas
+     * @orm Prisma
+     *
+     * @security
+     * The update requires matching owner_id and an idea
+     * that is not already archived.
+     *
+     * @returns true when exactly one idea is archived.
+     *
+     * @remarks
+     * Archiving is retirement, not deletion.
+     * The idea may still have a comeback story.
+     */
     archiveIdea: async (
       _parent: unknown,
       args: { id: string },
       context: GraphQLContext,
     ) => {
-      const currentUser =
-        await getCurrentUser(
-          context.pool,
-          context.sessionToken,
-        );
+      // Step 1: Validate the current user session.
+      const currentUser = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
 
       if (!currentUser) {
         throw new Error(
@@ -1054,21 +1136,24 @@ ideas: async (
         );
       }
 
-      const result =
-        await context.pool.query(
-          `
-            UPDATE ideas
-            SET
-              status = 'ARCHIVED',
-              updated_at = NOW()
-            WHERE id = $1
-              AND owner_id = $2
-              AND status <> 'ARCHIVED'
-          `,
-          [args.id, currentUser.id],
-        );
+      // Step 2: Update only a non-archived idea owned by this user.
+      // updateMany applies ownership and status checks atomically.
+      const result = await context.prisma.ideas.updateMany({
+        where: {
+          id: args.id,
+          owner_id: currentUser.id,
+          status: {
+            not: 'ARCHIVED',
+          },
+        },
+        data: {
+          status: 'ARCHIVED',
+          updated_at: new Date(),
+        },
+      });
 
-      if (!result.rowCount) {
+      // Step 3: Preserve the existing error behavior.
+      if (result.count === 0) {
         throw new Error(
           'Idea not found or it has already been archived.',
         );
@@ -1077,16 +1162,33 @@ ideas: async (
       return true;
     },
 
+    /**
+     * @resolver Mutation.restoreIdea
+     *
+     * @description
+     * Restores an archived startup idea to Draft status.
+     *
+     * @database PostgreSQL / ideas
+     * @orm Prisma
+     *
+     * @security
+     * Only the owner can restore an archived idea.
+     *
+     * @returns true when an archived idea is restored.
+     *
+     * @remarks
+     * Every good idea deserves a second chance.
+     */
     restoreIdea: async (
       _parent: unknown,
       args: { id: string },
       context: GraphQLContext,
     ) => {
-      const currentUser =
-        await getCurrentUser(
-          context.pool,
-          context.sessionToken,
-        );
+      // Step 1: Validate the authenticated user.
+      const currentUser = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
 
       if (!currentUser) {
         throw new Error(
@@ -1094,21 +1196,21 @@ ideas: async (
         );
       }
 
-      const result =
-        await context.pool.query(
-          `
-            UPDATE ideas
-            SET
-              status = 'DRAFT',
-              updated_at = NOW()
-            WHERE id = $1
-              AND owner_id = $2
-              AND status = 'ARCHIVED'
-          `,
-          [args.id, currentUser.id],
-        );
+      // Step 2: Restore only an archived idea owned by this user.
+      const result = await context.prisma.ideas.updateMany({
+        where: {
+          id: args.id,
+          owner_id: currentUser.id,
+          status: 'ARCHIVED',
+        },
+        data: {
+          status: 'DRAFT',
+          updated_at: new Date(),
+        },
+      });
 
-      if (!result.rowCount) {
+      // Step 3: Report an invalid or unauthorized transition.
+      if (result.count === 0) {
         throw new Error(
           'Archived idea not found or it is already active.',
         );
@@ -1117,6 +1219,26 @@ ideas: async (
       return true;
     },
 
+    /**
+     * @resolver Mutation.publishIdea
+     *
+     * @description
+     * Publishes an owned startup idea using the selected
+     * visibility setting.
+     *
+     * @database PostgreSQL / ideas
+     * @orm Prisma
+     *
+     * @security
+     * Archived ideas cannot be published directly.
+     * Only the owner may publish an eligible idea.
+     *
+     * @returns true when publication succeeds.
+     *
+     * @remarks
+     * Going public is exciting.
+     * Accidentally publishing someone else's idea is not.
+     */
     publishIdea: async (
       _parent: unknown,
       args: {
@@ -1125,11 +1247,11 @@ ideas: async (
       },
       context: GraphQLContext,
     ) => {
-      const currentUser =
-        await getCurrentUser(
-          context.pool,
-          context.sessionToken,
-        );
+      // Step 1: Validate the authenticated user.
+      const currentUser = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
 
       if (!currentUser) {
         throw new Error(
@@ -1137,22 +1259,36 @@ ideas: async (
         );
       }
 
-      const result =
-        await context.pool.query(
-          `
-            UPDATE ideas
-            SET
-              status = 'PUBLISHED',
-              visibility = $2,
-              updated_at = NOW()
-            WHERE id = $1
-              AND owner_id = $3
-              AND status <> 'ARCHIVED'
-          `,
-          [args.id, args.visibility, currentUser.id],
-        );
+      // Step 2: Reject unexpected visibility values.
+      // GraphQL validation should also enforce its enum.
+      const allowedVisibility = [
+        'Public',
+        'Limited',
+        'Private',
+      ];
 
-      if (!result.rowCount) {
+      if (!allowedVisibility.includes(args.visibility)) {
+        throw new Error('Invalid idea visibility.');
+      }
+
+      // Step 3: Publish only an eligible, owned idea.
+      const result = await context.prisma.ideas.updateMany({
+        where: {
+          id: args.id,
+          owner_id: currentUser.id,
+          status: {
+            not: 'ARCHIVED',
+          },
+        },
+        data: {
+          status: 'PUBLISHED',
+          visibility: args.visibility,
+          updated_at: new Date(),
+        },
+      });
+
+      // Step 4: Preserve the original mutation error behavior.
+      if (result.count === 0) {
         throw new Error(
           'Idea not found or it cannot be published.',
         );
@@ -1160,7 +1296,6 @@ ideas: async (
 
       return true;
     },
-
     requestIdeaAccess: async (
       _parent: unknown,
       args: { ideaId: string },
