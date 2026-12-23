@@ -1,0 +1,171 @@
+﻿
+    /**
+     * @resolver Mutation.requestIdeaAccess
+     * @description Creates or retrieves a request to access
+     * a Published/Limited startup idea.
+     *
+     * @security Owners cannot request access to their own ideas.
+     * @remarks Permission first. Curiosity is not authorization.
+     */
+    requestIdeaAccess: async (
+      _parent: unknown,
+      args: { ideaId: string },
+      context: GraphQLContext,
+    ) => {
+      const currentUser = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
+
+      if (!currentUser) {
+        throw new Error('You must be signed in to request access.');
+      }
+
+      // Verify that the requested idea exists.
+      const idea = await context.prisma.ideas.findUnique({
+        where: { id: args.ideaId },
+        select: {
+          id: true,
+          owner_id: true,
+          status: true,
+          visibility: true,
+        },
+      });
+
+      if (!idea) {
+        throw new Error('Idea not found.');
+      }
+
+      if (idea.owner_id === currentUser.id) {
+        throw new Error('You already own this idea.');
+      }
+
+      if (idea.status !== 'PUBLISHED' || idea.visibility !== 'Limited') {
+        throw new Error(
+          'Access requests are only available for published Limited ideas.',
+        );
+      }
+
+      // The unique idea/user constraint prevents duplicate requests.
+      // upsert also handles simultaneous requests safely.
+      const request = await context.prisma.idea_access.upsert({
+        where: {
+          idea_id_user_id: {
+            idea_id: args.ideaId,
+            user_id: currentUser.id,
+          },
+        },
+        create: {
+          idea_id: args.ideaId,
+          user_id: currentUser.id,
+          status: 'PENDING',
+        },
+        update: {},
+      });
+
+      return {
+        id: request.id,
+        ideaId: request.idea_id,
+        userId: request.user_id,
+        status: request.status,
+        createdAt: request.created_at,
+        updatedAt: request.updated_at,
+      };
+    },
+
+    /**
+     * @resolver Mutation.approveIdeaAccess
+     * @description Approves a pending access request.
+     *
+     * @security Only the idea owner can approve requests
+     * for their Published/Limited ideas.
+     */
+    approveIdeaAccess: async (
+      _parent: unknown,
+      args: { accessId: string },
+      context: GraphQLContext,
+    ) => {
+      const currentUser = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
+
+      if (!currentUser) {
+        throw new Error('You must be signed in to approve access.');
+      }
+
+      // Apply ownership, visibility and status checks atomically.
+      const result = await context.prisma.idea_access.updateMany({
+        where: {
+          id: args.accessId,
+          status: 'PENDING',
+          ideas: {
+            owner_id: currentUser.id,
+            status: 'PUBLISHED',
+            visibility: 'Limited',
+          },
+        },
+        data: {
+          status: 'APPROVED',
+          updated_at: new Date(),
+        },
+      });
+
+      if (result.count === 0) {
+        throw new Error(
+          'Access request not found or cannot be approved.',
+        );
+      }
+
+      return true;
+    },
+
+    /**
+     * @resolver Mutation.rejectIdeaAccess
+     * @description Rejects a pending access request.
+     *
+     * @security Only the idea owner can reject requests
+     * for their Published/Limited ideas.
+     *
+     * @remarks Access denied. The database has spoken.
+     */
+    rejectIdeaAccess: async (
+      _parent: unknown,
+      args: { accessId: string },
+      context: GraphQLContext,
+    ) => {
+      const currentUser = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
+
+      if (!currentUser) {
+        throw new Error('You must be signed in to reject access.');
+      }
+
+      // Prevent unauthorized or repeated decisions.
+      const result = await context.prisma.idea_access.updateMany({
+        where: {
+          id: args.accessId,
+          status: 'PENDING',
+          ideas: {
+            owner_id: currentUser.id,
+            status: 'PUBLISHED',
+            visibility: 'Limited',
+          },
+        },
+        data: {
+          status: 'REJECTED',
+          updated_at: new Date(),
+        },
+      });
+
+      if (result.count === 0) {
+        throw new Error(
+          'Access request not found or cannot be rejected.',
+        );
+      }
+
+      return true;
+    },
+

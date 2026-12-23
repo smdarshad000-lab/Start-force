@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   pool,
   prisma,
 } from '../database.js';
@@ -1296,180 +1296,147 @@ ideas: async (
 
       return true;
     },
+    /**
+     * @resolver Mutation.requestIdeaAccess
+     * @description Creates or retrieves an access request for a Published/Limited idea.
+     * @security The requester must be signed in and cannot own the idea.
+     * @remarks Permission is requested, not assumed.
+     */
     requestIdeaAccess: async (
       _parent: unknown,
       args: { ideaId: string },
       context: GraphQLContext,
     ) => {
-      const currentUser =
-        await getCurrentUser(
-          context.pool,
-          context.sessionToken,
-        );
+      const currentUser = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
 
       if (!currentUser) {
-        throw new Error(
-          'You must be signed in to request access.',
-        );
+        throw new Error('You must be signed in to request access.');
       }
 
-      const ideaResult =
-        await context.pool.query(
-          `
-            SELECT id, owner_id AS "ownerId", status, visibility
-            FROM ideas
-            WHERE id = $1
-            LIMIT 1
-          `,
-          [args.ideaId],
-        );
-
-      const idea = ideaResult.rows[0];
+      // Fetch only the fields needed to check eligibility.
+      const idea = await context.prisma.ideas.findUnique({
+        where: { id: args.ideaId },
+        select: { owner_id: true, status: true, visibility: true },
+      });
 
       if (!idea) {
         throw new Error('Idea not found.');
       }
-
-      if (idea.ownerId === currentUser.id) {
+      if (idea.owner_id === currentUser.id) {
         throw new Error('You already own this idea.');
       }
-
       if (idea.status !== 'PUBLISHED' || idea.visibility !== 'Limited') {
         throw new Error(
           'Access requests are only available for published Limited ideas.',
         );
       }
 
-      const existing =
-        await context.pool.query(
-          `
-            SELECT
-              id,
-              idea_id AS "ideaId",
-              user_id AS "userId",
-              status,
-              created_at AS "createdAt",
-              updated_at AS "updatedAt"
-            FROM idea_access
-            WHERE idea_id = $1
-              AND user_id = $2
-            LIMIT 1
-          `,
-          [args.ideaId, currentUser.id],
-        );
+      // The compound unique key makes repeated requests idempotent.
+      const request = await context.prisma.idea_access.upsert({
+        where: {
+          idea_id_user_id: {
+            idea_id: args.ideaId,
+            user_id: currentUser.id,
+          },
+        },
+        create: {
+          idea_id: args.ideaId,
+          user_id: currentUser.id,
+          status: 'PENDING',
+        },
+        update: {},
+      });
 
-      if (existing.rows[0]) {
-        return existing.rows[0];
-      }
-
-      const result =
-        await context.pool.query(
-          `
-            INSERT INTO idea_access (
-              idea_id,
-              user_id,
-              status
-            )
-            VALUES ($1, $2, 'PENDING')
-            RETURNING
-              id,
-              idea_id AS "ideaId",
-              user_id AS "userId",
-              status,
-              created_at AS "createdAt",
-              updated_at AS "updatedAt"
-          `,
-          [args.ideaId, currentUser.id],
-        );
-
-      return result.rows[0];
+      return {
+        id: request.id,
+        ideaId: request.idea_id,
+        userId: request.user_id,
+        status: request.status,
+        createdAt: request.created_at,
+        updatedAt: request.updated_at,
+      };
     },
 
+    /**
+     * @resolver Mutation.approveIdeaAccess
+     * @description Approves a pending access request for an owned Limited idea.
+     * @security Ownership, visibility and pending status are checked atomically.
+     */
     approveIdeaAccess: async (
       _parent: unknown,
       args: { accessId: string },
       context: GraphQLContext,
     ) => {
-      const currentUser =
-        await getCurrentUser(
-          context.pool,
-          context.sessionToken,
-        );
-
+      const currentUser = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
       if (!currentUser) {
-        throw new Error(
-          'You must be signed in to approve access.',
-        );
+        throw new Error('You must be signed in to approve access.');
       }
 
-      const result =
-        await context.pool.query(
-          `
-            UPDATE idea_access AS ia
-            SET
-              status = 'APPROVED',
-              updated_at = NOW()
-            FROM ideas AS i
-            WHERE ia.id = $1
-              AND ia.idea_id = i.id
-              AND i.owner_id = $2
-              AND i.visibility = 'Limited'
-              AND i.status = 'PUBLISHED'
-              AND ia.status = 'PENDING'
-          `,
-          [args.accessId, currentUser.id],
-        );
-
-      if (!result.rowCount) {
-        throw new Error(
-          'Access request not found or cannot be approved.',
-        );
+      // Only an owner can approve a pending request for a published Limited idea.
+      const result = await context.prisma.idea_access.updateMany({
+        where: {
+          id: args.accessId,
+          status: 'PENDING',
+          ideas: {
+            owner_id: currentUser.id,
+            visibility: 'Limited',
+            status: 'PUBLISHED',
+          },
+        },
+        data: {
+          status: 'APPROVED',
+          updated_at: new Date(),
+        },
+      });
+      if (result.count === 0) {
+        throw new Error('Access request not found or cannot be approved.');
       }
-
       return true;
     },
 
+    /**
+     * @resolver Mutation.rejectIdeaAccess
+     * @description Rejects a pending access request for an owned Limited idea.
+     * @security The same ownership and status checks apply as for approval.
+     * @remarks Even rejection deserves a proper authorization check.
+     */
     rejectIdeaAccess: async (
       _parent: unknown,
       args: { accessId: string },
       context: GraphQLContext,
     ) => {
-      const currentUser =
-        await getCurrentUser(
-          context.pool,
-          context.sessionToken,
-        );
-
+      const currentUser = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
       if (!currentUser) {
-        throw new Error(
-          'You must be signed in to reject access.',
-        );
+        throw new Error('You must be signed in to reject access.');
       }
 
-      const result =
-        await context.pool.query(
-          `
-            UPDATE idea_access AS ia
-            SET
-              status = 'REJECTED',
-              updated_at = NOW()
-            FROM ideas AS i
-            WHERE ia.id = $1
-              AND ia.idea_id = i.id
-              AND i.owner_id = $2
-              AND i.visibility = 'Limited'
-              AND i.status = 'PUBLISHED'
-              AND ia.status = 'PENDING'
-          `,
-          [args.accessId, currentUser.id],
-        );
-
-      if (!result.rowCount) {
-        throw new Error(
-          'Access request not found or cannot be rejected.',
-        );
+      const result = await context.prisma.idea_access.updateMany({
+        where: {
+          id: args.accessId,
+          status: 'PENDING',
+          ideas: {
+            owner_id: currentUser.id,
+            visibility: 'Limited',
+            status: 'PUBLISHED',
+          },
+        },
+        data: {
+          status: 'REJECTED',
+          updated_at: new Date(),
+        },
+      });
+      if (result.count === 0) {
+        throw new Error('Access request not found or cannot be rejected.');
       }
-
       return true;
     },
 
