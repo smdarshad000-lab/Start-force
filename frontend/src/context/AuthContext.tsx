@@ -17,6 +17,7 @@ type User = {
   id: string;
   name: string;
   email: string;
+  role: "STUDENT" | "PROFESSOR" | "DEVELOPER";
   createdAt: string;
   updatedAt?: string;
 };
@@ -48,6 +49,7 @@ const CURRENT_USER_QUERY = gql`
       id
       name
       email
+      role
       createdAt
       updatedAt
     }
@@ -61,6 +63,7 @@ const LOGIN_MUTATION = gql`
         id
         name
         email
+        role
         createdAt
         updatedAt
       }
@@ -75,6 +78,7 @@ const REGISTER_MUTATION = gql`
         id
         name
         email
+        role
         createdAt
         updatedAt
       }

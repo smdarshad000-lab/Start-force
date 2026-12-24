@@ -142,6 +142,10 @@ export function Profile() {
                     <p className="mt-2 break-all text-sm text-slate-500">
                       {user.email}
                     </p>
+
+                    <p className="mt-2 text-sm font-semibold text-emerald-700">
+                      {user.role}
+                    </p>
                   </div>
                 </div>
 

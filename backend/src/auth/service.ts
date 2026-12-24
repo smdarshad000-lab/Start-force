@@ -85,6 +85,7 @@ export async function registerUser(
         id,
         name,
         email,
+        role,
         created_at AS "createdAt",
         updated_at AS "updatedAt"
     `,
@@ -140,6 +141,7 @@ export async function loginUser(
         id,
         name,
         email,
+        role,
         password_hash AS "passwordHash",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
@@ -189,6 +191,7 @@ export async function loginUser(
       id: user.id,
       name: user.name,
       email: user.email,
+      role: user.role,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     },
@@ -216,6 +219,7 @@ export async function getCurrentUser(
         id,
         name,
         email,
+        role,
         created_at AS "createdAt",
         updated_at AS "updatedAt"
       FROM users

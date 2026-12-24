@@ -1,4 +1,4 @@
-﻿import type {
+import type {
   pool,
   prisma,
 } from '../database.js';
@@ -185,10 +185,17 @@ export const typeDefs = `
     ideasCount: Int!
   }
 
+  enum UserRole {
+    STUDENT
+    PROFESSOR
+    DEVELOPER
+  }
+
   type User {
     id: ID!
     name: String!
     email: String!
+    role: UserRole!
     createdAt: String!
     updatedAt: String!
   }
@@ -693,21 +700,12 @@ databaseStatus: async (
       _args: unknown,
       context: GraphQLContext,
     ) => {
-      const result =
-        await context.pool.query(
-          `
-            SELECT
-              id,
-              name,
-              email,
-              created_at AS "createdAt",
-              updated_at AS "updatedAt"
-            FROM users
-            ORDER BY created_at ASC
-          `,
-        );
+      const user = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
 
-      return result.rows;
+      return user ? [user] : [];
     },
 
     
