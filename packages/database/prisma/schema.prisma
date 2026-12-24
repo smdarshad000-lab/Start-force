@@ -1,3 +1,15 @@
+/**
+ * START-FORCE DATABASE SCHEMA
+ * @description
+ * PostgreSQL data model for startup ideas, academic
+ * mentorship, research collaboration, GitHub projects,
+ * and project discussions.
+ * @remarks
+ * Great ideas need more than inspiration.
+ * They need researchers, developers, and a database
+ * that remembers everyone's contributions.
+ */
+
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -8,75 +20,42 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model idea_access {
-  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  idea_id    String   @db.Uuid
-  user_id    String   @db.Uuid
-  status     String   @default("PENDING")
+// --------------------------------------------------
+// USER ROLES
+// --------------------------------------------------
+
+enum UserRole {
+  STUDENT
+  PROFESSOR
+  DEVELOPER
+}
+
+// --------------------------------------------------
+// USERS
+// --------------------------------------------------
+
+model users {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name          String
+  email         String   @unique(map: "users_email_unique")
+  password_hash String
+  role          UserRole @default(STUDENT)
+
   created_at DateTime @default(now()) @db.Timestamptz(6)
   updated_at DateTime @default(now()) @db.Timestamptz(6)
-  ideas      ideas    @relation(fields: [idea_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "idea_access_idea_id_ideas_id_fk")
-  users      users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "idea_access_user_id_users_id_fk")
 
-  @@unique([idea_id, user_id], map: "idea_access_idea_user_unique")
-  @@index([user_id, status], map: "idea_access_user_status_idx")
+  idea_access idea_access[]
+  ideas       ideas[]
+  sessions    sessions[]
+
+  professor_profile professor_profiles?
+  mentorships       mentorships[]
+  discussions       project_discussions[]
 }
 
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model ideas {
-  id                      String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  owner_id                String           @db.Uuid
-  title                   String
-  description             String
-  category                String
-  stage                   String
-  problem_statement       String
-  target_users            String
-  current_solution        String
-  problem_evidence        String
-  solution_description    String
-  how_it_works            String
-  unique_value            String
-  created_at              DateTime         @default(now()) @db.Timestamptz(6)
-  updated_at              DateTime         @default(now()) @db.Timestamptz(6)
-  status                  String           @default("DRAFT")
-  current_step            Int              @default(1)
-  technology_approach     String           @default("")
-  technology_domain       String           @default("")
-  technology_readiness    String           @default("")
-  required_technology     String           @default("")
-  existing_implementation String           @default("")
-  validation_method       String           @default("")
-  validation_audience     String           @default("")
-  validation_sample_size  String           @default("")
-  validation_findings     String           @default("")
-  validation_evidence     String           @default("")
-  collaboration_needs     Json             @default("[]")
-  funding                 Json             @default("{\"type\": \"\", \"amount\": \"\", \"purpose\": \"\", \"resources\": [], \"needsFunding\": \"\"}")
-  visibility              String           @default("Private")
-  idea_access             idea_access[]
-  users                   users            @relation(fields: [owner_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "ideas_owner_id_users_id_fk")
-  research_items          research_items[]
-
-  @@index([owner_id, updated_at], map: "ideas_owner_updated_idx")
-  @@index([status, visibility, created_at], map: "ideas_status_visibility_created_idx")
-}
-
-model research_items {
-  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  idea_id    String   @db.Uuid
-  type       String
-  title      String
-  url        String?
-  source     String?
-  year       Int?
-  relevance  String
-  created_at DateTime @default(now()) @db.Timestamptz(6)
-  ideas      ideas    @relation(fields: [idea_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "research_items_idea_id_ideas_id_fk")
-
-  @@index([idea_id])
-}
+// --------------------------------------------------
+// SESSIONS
+// --------------------------------------------------
 
 model sessions {
   id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -84,19 +63,258 @@ model sessions {
   token      String   @unique(map: "sessions_token_unique")
   expires_at DateTime @db.Timestamptz(6)
   created_at DateTime @default(now()) @db.Timestamptz(6)
-  users      users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "sessions_user_id_users_id_fk")
+
+  users users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "sessions_user_id_users_id_fk")
 
   @@index([user_id])
 }
 
-model users {
-  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name          String
-  email         String        @unique(map: "users_email_unique")
-  created_at    DateTime      @default(now()) @db.Timestamptz(6)
-  password_hash String
-  updated_at    DateTime      @default(now()) @db.Timestamptz(6)
-  idea_access   idea_access[]
-  ideas         ideas[]
-  sessions      sessions[]
+// --------------------------------------------------
+// STARTUP IDEAS
+// --------------------------------------------------
+
+/// Existing database CHECK constraints must be retained
+/// when introducing Prisma migrations.
+model ideas {
+  id       String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  owner_id String @db.Uuid
+
+  title       String
+  description String
+  category    String
+  stage       String
+
+  problem_statement String
+  target_users      String
+  current_solution  String
+  problem_evidence  String
+
+  solution_description String
+  how_it_works         String
+  unique_value         String
+
+  status       String @default("DRAFT")
+  visibility   String @default("Private")
+  current_step Int    @default(1)
+
+  technology_approach     String @default("")
+  technology_domain       String @default("")
+  technology_readiness    String @default("")
+  required_technology     String @default("")
+  existing_implementation String @default("")
+
+  validation_method      String @default("")
+  validation_audience    String @default("")
+  validation_sample_size String @default("")
+  validation_findings    String @default("")
+  validation_evidence    String @default("")
+
+  collaboration_needs Json @default("[]")
+
+  funding Json @default("{\"type\": \"\", \"amount\": \"\", \"purpose\": \"\", \"resources\": [], \"needsFunding\": \"\"}")
+
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  users users @relation(fields: [owner_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "ideas_owner_id_users_id_fk")
+
+  idea_access     idea_access[]
+  research_items  research_items[]
+  mentorships     mentorships[]
+  github_repos    github_repositories[]
+  research_papers research_papers[]
+  discussions     project_discussions[]
+
+  @@index([owner_id, updated_at], map: "ideas_owner_updated_idx")
+  @@index([status, visibility, created_at], map: "ideas_status_visibility_created_idx")
+}
+
+// --------------------------------------------------
+// EXISTING RESEARCH ITEMS
+// --------------------------------------------------
+
+model research_items {
+  id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  idea_id   String  @db.Uuid
+  type      String
+  title     String
+  url       String?
+  source    String?
+  year      Int?
+  relevance String
+
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  ideas ideas @relation(fields: [idea_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "research_items_idea_id_ideas_id_fk")
+
+  @@index([idea_id])
+}
+
+// --------------------------------------------------
+// IDEA ACCESS REQUESTS
+// --------------------------------------------------
+
+/// Existing PostgreSQL CHECK constraints remain authoritative.
+model idea_access {
+  id      String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  idea_id String @db.Uuid
+  user_id String @db.Uuid
+
+  status String @default("PENDING")
+
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  ideas ideas @relation(fields: [idea_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "idea_access_idea_id_ideas_id_fk")
+
+  users users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "idea_access_user_id_users_id_fk")
+
+  @@unique([idea_id, user_id], map: "idea_access_idea_user_unique")
+  @@index([user_id, status], map: "idea_access_user_status_idx")
+}
+
+// --------------------------------------------------
+// PROFESSOR PROFILES
+// --------------------------------------------------
+
+/**
+ * Stores academic information for professors.
+ * @security
+ * Professor status must be verified by the backend.
+ * A self-selected role is not proof of academic affiliation.
+ */
+model professor_profiles {
+  id      String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id String @unique @db.Uuid
+
+  institution String
+  department  String
+  designation String
+  expertise   String[]
+  bio         String?
+
+  orcid_id String?
+  verified Boolean @default(false)
+
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  users users @relation(fields: [user_id], references: [id], onDelete: Cascade)
+}
+
+// --------------------------------------------------
+// PROFESSOR MENTORSHIP
+// --------------------------------------------------
+
+/**
+ * Connects professors with startup projects.
+ * @remarks
+ * Mentorship is more useful than another unread email.
+ */
+model mentorships {
+  id           String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  idea_id      String @db.Uuid
+  professor_id String @db.Uuid
+
+  status  String  @default("PENDING")
+  message String?
+
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  ideas ideas @relation(fields: [idea_id], references: [id], onDelete: Cascade)
+
+  users users @relation(fields: [professor_id], references: [id], onDelete: Cascade)
+
+  @@unique([idea_id, professor_id])
+  @@index([professor_id, status])
+}
+
+// --------------------------------------------------
+// RESEARCH PAPERS
+// --------------------------------------------------
+
+/**
+ * Links scholarly publications to startup projects.
+ * DOI and external URLs reference the original source.
+ * Paper content is not copied without permission.
+ */
+model research_papers {
+  id      String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  idea_id String @db.Uuid
+
+  title            String
+  authors          String[]
+  doi              String?
+  url              String?
+  abstract         String?
+  publication_year Int?
+
+  source    String?
+  relevance String?
+
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  ideas ideas @relation(fields: [idea_id], references: [id], onDelete: Cascade)
+
+  @@index([idea_id])
+  @@index([doi])
+}
+
+// --------------------------------------------------
+// GITHUB REPOSITORIES
+// --------------------------------------------------
+
+/**
+ * Links project implementations to GitHub.
+ * @security
+ * Private repositories require explicit authorization.
+ * Repository links do not grant access to private code.
+ */
+model github_repositories {
+  id      String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  idea_id String @db.Uuid
+
+  repository_url  String
+  repository_name String
+  description     String?
+
+  github_repo_id String?
+  is_private     Boolean @default(false)
+
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  ideas ideas @relation(fields: [idea_id], references: [id], onDelete: Cascade)
+
+  @@unique([idea_id, repository_url])
+  @@index([idea_id])
+}
+
+// --------------------------------------------------
+// PROJECT DISCUSSIONS
+// --------------------------------------------------
+
+/**
+ * Stores messages associated with a startup project.
+ * @security
+ * Message visibility must follow project access rules.
+ * @remarks
+ * Good collaboration needs context, not 400 lost DMs.
+ */
+model project_discussions {
+  id      String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  idea_id String @db.Uuid
+  user_id String @db.Uuid
+
+  content String
+
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+
+  ideas ideas @relation(fields: [idea_id], references: [id], onDelete: Cascade)
+
+  users users @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([idea_id, created_at])
 }

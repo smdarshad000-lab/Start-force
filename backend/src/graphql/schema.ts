@@ -12,11 +12,6 @@ import {
 
 type DatabasePool = typeof pool;
 
-type DatabaseQueryClient = Pick<
-  DatabasePool,
-  'query'
->;
-
 type GraphQLContext = {
   pool: DatabasePool;
   prisma: typeof prisma;
@@ -155,61 +150,6 @@ function normaliseFunding(
           )
         : [],
   };
-}
-
-async function getIdeaById(
-  database: DatabaseQueryClient,
-  ideaId: string,
-) {
-  const result = await database.query(
-    `
-      SELECT
-        id,
-        owner_id AS "ownerId",
-        status,
-        visibility,
-        current_step AS "currentStep",
-
-        title,
-        description,
-        category,
-        stage,
-
-        problem_statement AS "problemStatement",
-        target_users AS "targetUsers",
-        current_solution AS "currentSolution",
-        problem_evidence AS "problemEvidence",
-
-        solution_description AS "solutionDescription",
-        how_it_works AS "howItWorks",
-        unique_value AS "uniqueValue",
-
-        technology_approach AS "technologyApproach",
-        technology_domain AS "technologyDomain",
-        technology_readiness AS "technologyReadiness",
-        required_technology AS "requiredTechnology",
-        existing_implementation AS "existingImplementation",
-
-        validation_method AS "validationMethod",
-        validation_audience AS "validationAudience",
-        validation_sample_size AS "validationSampleSize",
-        validation_findings AS "validationFindings",
-        validation_evidence AS "validationEvidence",
-
-        collaboration_needs AS "collaborationNeeds",
-        funding,
-
-        created_at AS "createdAt",
-        updated_at AS "updatedAt"
-
-      FROM ideas
-      WHERE id = $1
-      LIMIT 1
-    `,
-    [ideaId],
-  );
-
-  return result.rows[0] ?? null;
 }
 
 export const typeDefs = `
@@ -1440,386 +1380,155 @@ ideas: async (
       return true;
     },
 
+    /**
+     * @resolver Mutation.saveDraft
+     * @description Creates or updates an idea and replaces its research
+     * records in a single atomic Prisma transaction.
+     *
+     * @security Only the authenticated owner can update an idea.
+     * Archived ideas cannot be edited. Existing published status is retained.
+     * @remarks Either the entire draft saves, or none of it does.
+     */
     saveDraft: async (
       _parent: unknown,
-      args: {
-        input: SaveDraftInput;
-      },
+      args: { input: SaveDraftInput },
       context: GraphQLContext,
     ) => {
-      const currentUser =
-        await getCurrentUser(
-          context.pool,
-          context.sessionToken,
-        );
+      // Authenticate before touching any user-owned records.
+      const currentUser = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
 
       if (!currentUser) {
-        throw new Error(
-          'You must be signed in to save a draft.',
-        );
+        throw new Error('You must be signed in to save a draft.');
       }
 
       const input = args.input;
+      const visibility = input.visibility ?? 'Private';
+      const currentStep = validateStep(input.currentStep);
+      const funding = normaliseFunding(input.funding);
 
-      const visibility =
-        input.visibility ?? 'Private';
+      // Keep the existing GraphQL-to-database field mapping in one place.
+      // The same values are used for both new and existing ideas.
+      const data = {
+        visibility,
+        current_step: currentStep,
+        title: input.title.trim(),
+        description: input.description.trim(),
+        category: input.category.trim(),
+        stage: input.stage,
+        problem_statement: input.problemStatement.trim(),
+        target_users: input.targetUsers.trim(),
+        current_solution: input.currentSolution.trim(),
+        problem_evidence: input.problemEvidence.trim(),
+        solution_description: input.solutionDescription.trim(),
+        how_it_works: input.howItWorks.trim(),
+        unique_value: input.uniqueValue.trim(),
+        technology_approach: input.technologyApproach.trim(),
+        technology_domain: input.technologyDomain.trim(),
+        technology_readiness: input.technologyReadiness.trim(),
+        required_technology: input.requiredTechnology.trim(),
+        existing_implementation: input.existingImplementation.trim(),
+        validation_method: input.validationMethod.trim(),
+        validation_audience: input.validationAudience.trim(),
+        validation_sample_size: input.validationSampleSize.trim(),
+        validation_findings: input.validationFindings.trim(),
+        validation_evidence: input.validationEvidence.trim(),
+        collaboration_needs: input.collaborationNeeds,
+        funding,
+        updated_at: new Date(),
+      };
 
-      const currentStep =
-        validateStep(
-          input.currentStep,
-        );
-
-      const funding =
-        normaliseFunding(
-          input.funding,
-        );
-
-      /*
-       * We use one database connection so
-       * the idea and research records are
-       * saved together.
-       */
-      const client =
-        await context.pool.connect();
-
-      try {
-        await client.query(
-          'BEGIN',
-        );
-
+      return context.prisma.$transaction(async (tx) => {
         let ideaId: string;
 
         if (input.ideaId) {
-          const ownership =
-            await client.query(
-              `
-                SELECT id
-                FROM ideas
-                WHERE id = $1
-                  AND owner_id = $2
-                LIMIT 1
-              `,
-              [
-                input.ideaId,
-                currentUser.id,
-              ],
-            );
+          // Enforce ownership and non-archived status in the UPDATE itself.
+          // This avoids a check-then-update authorization race.
+          const updated = await tx.ideas.updateMany({
+            where: {
+              id: input.ideaId,
+              owner_id: currentUser.id,
+              status: { not: 'ARCHIVED' },
+            },
+            data,
+          });
 
-          if (!ownership.rows[0]?.id) {
+          if (updated.count !== 1) {
             throw new Error(
-              'This idea does not exist or does not belong to your account.',
+              'This idea does not exist, is archived, or does not belong to your account.',
             );
           }
-
-          const archivedCheck =
-            await client.query(
-              `
-                SELECT status
-                FROM ideas
-                WHERE id = $1
-                  AND owner_id = $2
-                LIMIT 1
-              `,
-              [input.ideaId, currentUser.id],
-            );
-
-          if (
-            archivedCheck.rows[0]?.status ===
-            'ARCHIVED'
-          ) {
-            throw new Error(
-              'This idea is archived and cannot be edited.',
-            );
-          }
-
-          ideaId = String(
-            ownership.rows[0].id,
-          );
-
-          const updateResult =
-            await client.query(
-              `
-                UPDATE ideas
-                SET
-                  visibility = $1,
-                  current_step = $2,
-
-                  title = $3,
-                  description = $4,
-                  category = $5,
-                  stage = $6,
-
-                  problem_statement = $7,
-                  target_users = $8,
-                  current_solution = $9,
-                  problem_evidence = $10,
-
-                  solution_description = $11,
-                  how_it_works = $12,
-                  unique_value = $13,
-
-                  technology_approach = $14,
-                  technology_domain = $15,
-                  technology_readiness = $16,
-                  required_technology = $17,
-                  existing_implementation = $18,
-
-                  validation_method = $19,
-                  validation_audience = $20,
-                  validation_sample_size = $21,
-                  validation_findings = $22,
-                  validation_evidence = $23,
-
-                  collaboration_needs = $24,
-                  funding = $25,
-
-                  updated_at = NOW()
-
-                WHERE id = $26
-                  AND owner_id = $27
-              `,
-              [
-                visibility,
-                currentStep,
-
-                input.title.trim(),
-                input.description.trim(),
-                input.category.trim(),
-                input.stage,
-
-                input.problemStatement.trim(),
-                input.targetUsers.trim(),
-                input.currentSolution.trim(),
-                input.problemEvidence.trim(),
-
-                input.solutionDescription.trim(),
-                input.howItWorks.trim(),
-                input.uniqueValue.trim(),
-
-                input.technologyApproach.trim(),
-                input.technologyDomain.trim(),
-                input.technologyReadiness.trim(),
-                input.requiredTechnology.trim(),
-                input.existingImplementation.trim(),
-
-                input.validationMethod.trim(),
-                input.validationAudience.trim(),
-                input.validationSampleSize.trim(),
-                input.validationFindings.trim(),
-                input.validationEvidence.trim(),
-
-                input.collaborationNeeds,
-                funding,
-
-                ideaId,
-                currentUser.id,
-              ],
-            );
-
-          if (!updateResult.rowCount) {
-            throw new Error(
-              'Unable to update your idea.',
-            );
-          }
+          ideaId = input.ideaId;
         } else {
-          const insertResult =
-            await client.query(
-              `
-                INSERT INTO ideas (
-                  owner_id,
-                  status,
-                  visibility,
-                  current_step,
-
-                  title,
-                  description,
-                  category,
-                  stage,
-
-                  problem_statement,
-                  target_users,
-                  current_solution,
-                  problem_evidence,
-
-                  solution_description,
-                  how_it_works,
-                  unique_value,
-
-                  technology_approach,
-                  technology_domain,
-                  technology_readiness,
-                  required_technology,
-                  existing_implementation,
-
-                  validation_method,
-                  validation_audience,
-                  validation_sample_size,
-                  validation_findings,
-                  validation_evidence,
-
-                  collaboration_needs,
-                  funding
-                )
-
-                VALUES (
-                  $1,
-                  'DRAFT',
-                  $2,
-                  $3,
-
-                  $4,
-                  $5,
-                  $6,
-                  $7,
-
-                  $8,
-                  $9,
-                  $10,
-                  $11,
-
-                  $12,
-                  $13,
-                  $14,
-
-                  $15,
-                  $16,
-                  $17,
-                  $18,
-                  $19,
-
-                  $20,
-                  $21,
-                  $22,
-                  $23,
-                  $24,
-
-                  $25,
-                  $26
-                )
-
-                RETURNING id
-              `,
-              [
-                currentUser.id,
-                visibility,
-                currentStep,
-
-                input.title.trim(),
-                input.description.trim(),
-                input.category.trim(),
-                input.stage,
-
-                input.problemStatement.trim(),
-                input.targetUsers.trim(),
-                input.currentSolution.trim(),
-                input.problemEvidence.trim(),
-
-                input.solutionDescription.trim(),
-                input.howItWorks.trim(),
-                input.uniqueValue.trim(),
-
-                input.technologyApproach.trim(),
-                input.technologyDomain.trim(),
-                input.technologyReadiness.trim(),
-                input.requiredTechnology.trim(),
-                input.existingImplementation.trim(),
-
-                input.validationMethod.trim(),
-                input.validationAudience.trim(),
-                input.validationSampleSize.trim(),
-                input.validationFindings.trim(),
-                input.validationEvidence.trim(),
-
-                input.collaborationNeeds,
-                funding,
-              ],
-            );
-
-          if (!insertResult.rows[0]?.id) {
-            throw new Error(
-              'Unable to create your idea.',
-            );
-          }
-
-          ideaId = String(
-            insertResult.rows[0].id,
-          );
+          // A new idea always starts as a draft.
+          const created = await tx.ideas.create({
+            data: {
+              ...data,
+              owner_id: currentUser.id,
+              status: 'DRAFT',
+            },
+          });
+          ideaId = created.id;
         }
 
-        /*
-         * Replace this idea's research rows
-         * with the latest version.
-         */
-        await client.query(
-          `
-            DELETE FROM research_items
-            WHERE idea_id = $1
-          `,
-          [ideaId],
-        );
+        // Replace research in the same transaction as the idea update.
+        // If an insert fails, Prisma rolls back the entire operation.
+        await tx.research_items.deleteMany({
+          where: { idea_id: ideaId },
+        });
 
-        for (
-          const item of input.research
-        ) {
-          await client.query(
-            `
-              INSERT INTO research_items (
-                idea_id,
-                type,
-                title,
-                url,
-                source,
-                year,
-                relevance
-              )
-              VALUES (
-                $1,
-                $2,
-                $3,
-                $4,
-                $5,
-                $6,
-                $7
-              )
-            `,
-            [
-              ideaId,
-              item.type.trim(),
-              item.title.trim(),
-              item.url?.trim() || null,
-              item.source?.trim() || null,
-              item.year ?? null,
-              item.relevance.trim(),
-            ],
-          );
+        if (input.research.length > 0) {
+          await tx.research_items.createMany({
+            data: input.research.map((item) => ({
+              idea_id: ideaId,
+              type: item.type.trim(),
+              title: item.title.trim(),
+              url: item.url?.trim() || null,
+              source: item.source?.trim() || null,
+              year: item.year ?? null,
+              relevance: item.relevance.trim(),
+            })),
+          });
         }
 
-        const savedIdea =
-          await getIdeaById(
-            client,
-            ideaId,
-          );
+        const savedIdea = await tx.ideas.findUnique({
+          where: { id: ideaId },
+        });
 
         if (!savedIdea) {
-          throw new Error(
-            'The idea was saved, but could not be loaded again.',
-          );
+          throw new Error('The saved idea could not be loaded again.');
         }
 
-        await client.query(
-          'COMMIT',
-        );
-
-        return savedIdea;
-      } catch (error) {
-        await client.query(
-          'ROLLBACK',
-        );
-
-        throw error;
-      } finally {
-        client.release();
-      }
+        // Prisma fields use snake_case; GraphQL exposes camelCase.
+        return {
+          ...savedIdea,
+          ownerId: savedIdea.owner_id,
+          currentStep: savedIdea.current_step,
+          problemStatement: savedIdea.problem_statement,
+          targetUsers: savedIdea.target_users,
+          currentSolution: savedIdea.current_solution,
+          problemEvidence: savedIdea.problem_evidence,
+          solutionDescription: savedIdea.solution_description,
+          howItWorks: savedIdea.how_it_works,
+          uniqueValue: savedIdea.unique_value,
+          technologyApproach: savedIdea.technology_approach,
+          technologyDomain: savedIdea.technology_domain,
+          technologyReadiness: savedIdea.technology_readiness,
+          requiredTechnology: savedIdea.required_technology,
+          existingImplementation: savedIdea.existing_implementation,
+          validationMethod: savedIdea.validation_method,
+          validationAudience: savedIdea.validation_audience,
+          validationSampleSize: savedIdea.validation_sample_size,
+          validationFindings: savedIdea.validation_findings,
+          validationEvidence: savedIdea.validation_evidence,
+          collaborationNeeds: savedIdea.collaboration_needs,
+          funding: savedIdea.funding,
+          createdAt: savedIdea.created_at,
+          updatedAt: savedIdea.updated_at,
+        };
+      });
     },
   },
 
