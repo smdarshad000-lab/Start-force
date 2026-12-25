@@ -8,7 +8,7 @@ import {
   useNavigate,
 } from 'react-router-dom';
 
-import { useAuth } from '../context/AuthContext';
+import { useAuth, type UserRole } from '../context/AuthContext';
 
 export default function SignUp() {
   const navigate = useNavigate();
@@ -16,6 +16,8 @@ export default function SignUp() {
   const {
     signUp,
   } = useAuth();
+
+  const [role, setRole] = useState<UserRole>('STUDENT');
 
   const [name, setName] =
     useState('');
@@ -68,6 +70,7 @@ export default function SignUp() {
         name,
         email,
         password,
+        role,
       );
 
       navigate('/', {
@@ -108,6 +111,44 @@ export default function SignUp() {
             onSubmit={handleSubmit}
             className="mt-8 space-y-5"
           >
+            <div>
+              <label
+                htmlFor="role"
+                className="mb-2 block text-sm font-semibold text-slate-900"
+              >
+                Account type
+              </label>
+
+              <select
+                id="role"
+                value={role}
+                onChange={(event) =>
+                  setRole(event.target.value as UserRole)
+                }
+                required
+                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+              >
+                <option value="STUDENT">
+                  Student / Innovator
+                </option>
+
+                <option value="PROFESSOR">
+                  Professor / Researcher
+                </option>
+
+                <option value="DEVELOPER">
+                  Developer
+                </option>
+              </select>
+
+              {role === 'PROFESSOR' && (
+                <p className="mt-2 text-xs leading-5 text-amber-700">
+                  Professor accounts require academic verification
+                  before accessing verified professor features.
+                </p>
+              )}
+            </div>
+
             <div>
               <label
                 htmlFor="name"

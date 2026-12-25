@@ -36,6 +36,7 @@ type AuthContextValue = {
     name: string,
     email: string,
     password: string,
+    role?: UserRole,
   ) => Promise<User>;
 
   signOut: () => Promise<void>;
@@ -91,6 +92,8 @@ const LOGOUT_MUTATION = gql`
     logout
   }
 `;
+
+export type UserRole = User['role'];
 
 const AuthContext =
   createContext<AuthContextValue | undefined>(
@@ -228,6 +231,7 @@ export function AuthProvider({
       name: string,
       email: string,
       password: string,
+      role: UserRole = 'STUDENT',
     ) => {
       const { data } =
         await client.mutate<{
@@ -241,6 +245,7 @@ export function AuthProvider({
               name,
               email,
               password,
+              role,
             },
           },
           fetchPolicy: 'no-cache',

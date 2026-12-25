@@ -282,6 +282,7 @@ export const typeDefs = `
     name: String!
     email: String!
     password: String!
+    role: UserRole = STUDENT
   }
 
   input LoginInput {
@@ -979,6 +980,7 @@ ideas: async (
           name: string;
           email: string;
           password: string;
+          role?: "STUDENT" | "PROFESSOR" | "DEVELOPER" | null;
         };
       },
       context: GraphQLContext,

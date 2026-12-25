@@ -17,6 +17,7 @@ type RegisterInput = {
   name: string;
   email: string;
   password: string;
+  role?: "STUDENT" | "PROFESSOR" | "DEVELOPER" | null;
 };
 
 type LoginInput = {
@@ -35,6 +36,11 @@ export async function registerUser(
   const name = input.name.trim();
   const email = input.email.trim().toLowerCase();
   const password = input.password;
+  const role = input.role ?? 'STUDENT';
+
+  if (!['STUDENT', 'PROFESSOR', 'DEVELOPER'].includes(role)) {
+    throw new Error('Invalid account type.');
+  }
 
   if (name.length < 2) {
     throw new Error(
@@ -78,9 +84,10 @@ export async function registerUser(
       INSERT INTO users (
         name,
         email,
-        password_hash
+        password_hash,
+        role
       )
-      VALUES ($1, $2, $3)
+      VALUES ($1, $2, $3, $4)
       RETURNING
         id,
         name,
@@ -93,6 +100,7 @@ export async function registerUser(
       name,
       email,
       passwordHash,
+      role,
     ],
   );
 
