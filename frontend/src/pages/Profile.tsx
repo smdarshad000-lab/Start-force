@@ -1,3 +1,4 @@
+import { ProfessorProfileEditor } from '../components/profile/ProfessorProfileEditor';
 import { ProfileEditor } from '../components/profile/ProfileEditor';
 
 import { gql } from '@apollo/client';
@@ -354,7 +355,16 @@ export function Profile() {
           {/* ABOUT AND ACTIVITY */}
           <div className="mt-8 grid min-w-0 gap-6 lg:grid-cols-2">
 
-            <ProfileEditor key={user.id} userId={user.id} />
+            <div className="min-w-0 space-y-6">
+              <ProfileEditor key={user.id} userId={user.id} />
+
+              {user.role === 'PROFESSOR' && (
+                <ProfessorProfileEditor
+                  key={"academic-" + user.id}
+                  userId={user.id}
+                />
+              )}
+            </div>
 
             <section className="min-w-0 overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
 

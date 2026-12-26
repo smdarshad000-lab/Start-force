@@ -237,6 +237,26 @@ export const typeDefs = `
     openToCollaboration: Boolean!
   }
 
+  type ProfessorProfile {
+    userId: ID!
+    institution: String!
+    department: String!
+    designation: String!
+    expertise: [String!]!
+    bio: String
+    orcidId: String
+    verified: Boolean!
+  }
+
+  input UpdateProfessorProfileInput {
+    institution: String!
+    department: String!
+    designation: String!
+    expertise: [String!]!
+    bio: String
+    orcidId: String
+  }
+
   type AuthPayload {
     user: User!
   }
@@ -418,6 +438,7 @@ export const typeDefs = `
     databaseStatus: DatabaseStatus!
     currentUser: User
     myProfile: UserProfile
+    myProfessorProfile: ProfessorProfile
     myDraft: Idea
     myIdeas: [Idea!]!
     archivedIdeas: [Idea!]!
@@ -433,6 +454,7 @@ export const typeDefs = `
     login(input: LoginInput!): AuthPayload!
     logout: Boolean!
     updateProfile(input: UpdateProfileInput!): UserProfile!
+    updateProfessorProfile(input: UpdateProfessorProfileInput!): ProfessorProfile!
     saveDraft(input: SaveDraftInput!): Idea!
     archiveIdea(id: ID!): Boolean!
     restoreIdea(id: ID!): Boolean!
@@ -471,6 +493,39 @@ databaseStatus: async (
   };
 },
 
+
+    myProfessorProfile: async (
+      _parent: unknown,
+      _args: unknown,
+      context: GraphQLContext,
+    ) => {
+      const user = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
+
+      if (!user || user.role !== 'PROFESSOR') {
+        return null;
+      }
+
+      const profile =
+        await context.prisma.professor_profiles.findUnique({
+          where: {
+            user_id: user.id,
+          },
+        });
+
+      return {
+        userId: user.id,
+        institution: profile?.institution ?? '',
+        department: profile?.department ?? '',
+        designation: profile?.designation ?? '',
+        expertise: profile?.expertise ?? [],
+        bio: profile?.bio ?? null,
+        orcidId: profile?.orcid_id ?? null,
+        verified: profile?.verified ?? false,
+      };
+    },
 
     myProfile: async (
       _parent: unknown,
@@ -1033,6 +1088,136 @@ ideas: async (
     },
   },
   Mutation: {
+    updateProfessorProfile: async (
+      _parent: unknown,
+      args: {
+        input: {
+          institution: string;
+          department: string;
+          designation: string;
+          expertise: string[];
+          bio?: string | null;
+          orcidId?: string | null;
+        };
+      },
+      context: GraphQLContext,
+    ) => {
+      const user = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
+
+      if (!user) {
+        throw new Error('Authentication required.');
+      }
+
+      if (user.role !== 'PROFESSOR') {
+        throw new Error('Professor account required.');
+      }
+
+      const input = args.input;
+
+      const institution = input.institution.trim();
+      const department = input.department.trim();
+      const designation = input.designation.trim();
+      const bio = input.bio?.trim() || null;
+      const orcidId = input.orcidId?.trim() || null;
+
+      for (const value of [
+        institution,
+        department,
+        designation,
+      ]) {
+        if (value.length < 2 || value.length > 200) {
+          throw new Error(
+            'Institution, department and designation must contain 2 to 200 characters.',
+          );
+        }
+      }
+
+      if (input.expertise.length > 30) {
+        throw new Error(
+          'A maximum of 30 expertise entries is allowed.',
+        );
+      }
+
+      const expertise = [...new Set(
+        input.expertise
+          .map((item) => item.trim())
+          .filter(Boolean),
+      )];
+
+      if (
+        expertise.length === 0 ||
+        expertise.some((item) => item.length > 100)
+      ) {
+        throw new Error(
+          'Provide at least one valid area of expertise.',
+        );
+      }
+
+      if (bio && bio.length > 3000) {
+        throw new Error('Academic biography is too long.');
+      }
+
+      if (orcidId) {
+        if (!/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(orcidId)) {
+          throw new Error('Invalid ORCID format.');
+        }
+
+        const digits = orcidId.replace(/-/g, '');
+        let total = 0;
+
+        for (const digit of digits.slice(0, 15)) {
+          total = (total + Number(digit)) * 2;
+        }
+
+        const check = (12 - total % 11) % 11;
+        const expected = check === 10 ? 'X' : String(check);
+
+        if (digits[15] !== expected) {
+          throw new Error('Invalid ORCID checksum.');
+        }
+      }
+
+      const profileData = {
+        institution,
+        department,
+        designation,
+        expertise,
+        bio,
+        orcid_id: orcidId,
+        updated_at: new Date(),
+      };
+
+      const profile =
+        await context.prisma.professor_profiles.upsert({
+          where: {
+            user_id: user.id,
+          },
+          create: {
+            user_id: user.id,
+            ...profileData,
+            verified: false,
+          },
+          update: {
+            ...profileData,
+            verified: false,
+          },
+        });
+
+      return {
+        userId: profile.user_id,
+        institution: profile.institution,
+        department: profile.department,
+        designation: profile.designation,
+        expertise: profile.expertise,
+        bio: profile.bio,
+        orcidId: profile.orcid_id,
+        verified: profile.verified,
+      };
+    },
+
     updateProfile: async (
       _parent: unknown,
       args: { input: ProfileInput },
