@@ -1,3 +1,4 @@
+import { ProfileEditor } from '../components/profile/ProfileEditor';
 
 import { gql } from '@apollo/client';
 import { useQuery } from '@apollo/client/react';
@@ -353,32 +354,7 @@ export function Profile() {
           {/* ABOUT AND ACTIVITY */}
           <div className="mt-8 grid min-w-0 gap-6 lg:grid-cols-2">
 
-            <section className="min-w-0 overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-
-              <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-600">
-                About You
-              </p>
-
-              <h2 className="mt-3 break-words text-2xl font-bold text-slate-950">
-                Your innovation profile
-              </h2>
-
-              <p className="mt-3 break-words leading-7 text-slate-600">
-                Your startup ideas, research interests,
-                experience, and collaboration activity
-                are part of your innovation journey.
-              </p>
-
-              <button
-                type="button"
-                className="mt-6 rounded-xl border border-slate-300 px-5 py-3 text-sm font-semibold text-slate-900 transition hover:bg-slate-50"
-                onClick={() => {
-                  alert('Profile editing will be added next.');
-                }}
-              >
-                Edit Profile
-              </button>
-            </section>
+            <ProfileEditor key={user.id} userId={user.id} />
 
             <section className="min-w-0 overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
 

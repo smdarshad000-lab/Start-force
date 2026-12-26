@@ -48,6 +48,7 @@ model users {
   ideas       ideas[]
   sessions    sessions[]
 
+  profile user_profiles?
   professor_profile professor_profiles?
   mentorships       mentorships[]
   discussions       project_discussions[]
@@ -317,4 +318,37 @@ model project_discussions {
   users users @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@index([idea_id, created_at])
+}
+
+
+// --------------------------------------------------
+// GENERAL USER PROFILES
+// --------------------------------------------------
+
+model user_profiles {
+  user_id String @id @db.Uuid
+
+  headline String @default("")
+  bio      String @default("")
+  location String @default("")
+
+  skills     String[] @default([])
+  education  String   @default("")
+  experience String   @default("")
+
+  research_interests String[] @default([])
+
+  github_url    String?
+  linkedin_url  String?
+  portfolio_url String?
+
+  avatar_url String?
+  cover_url  String?
+
+  open_to_collaboration Boolean @default(false)
+
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  users users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
 }

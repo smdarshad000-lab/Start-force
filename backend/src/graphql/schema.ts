@@ -1,3 +1,9 @@
+import {
+  mapProfile,
+  normalizeProfile,
+  type ProfileInput,
+} from './profile.js';
+
 import type {
   pool,
   prisma,
@@ -200,6 +206,37 @@ export const typeDefs = `
     updatedAt: String!
   }
 
+  type UserProfile {
+    userId: ID!
+    name: String!
+    headline: String!
+    bio: String!
+    location: String!
+    skills: [String!]!
+    education: String!
+    experience: String!
+    researchInterests: [String!]!
+    githubUrl: String
+    linkedinUrl: String
+    portfolioUrl: String
+    openToCollaboration: Boolean!
+  }
+
+  input UpdateProfileInput {
+    name: String!
+    headline: String!
+    bio: String!
+    location: String!
+    skills: [String!]!
+    education: String!
+    experience: String!
+    researchInterests: [String!]!
+    githubUrl: String
+    linkedinUrl: String
+    portfolioUrl: String
+    openToCollaboration: Boolean!
+  }
+
   type AuthPayload {
     user: User!
   }
@@ -380,6 +417,7 @@ export const typeDefs = `
     health: HealthStatus!
     databaseStatus: DatabaseStatus!
     currentUser: User
+    myProfile: UserProfile
     myDraft: Idea
     myIdeas: [Idea!]!
     archivedIdeas: [Idea!]!
@@ -394,6 +432,7 @@ export const typeDefs = `
     register(input: RegisterInput!): AuthPayload!
     login(input: LoginInput!): AuthPayload!
     logout: Boolean!
+    updateProfile(input: UpdateProfileInput!): UserProfile!
     saveDraft(input: SaveDraftInput!): Idea!
     archiveIdea(id: ID!): Boolean!
     restoreIdea(id: ID!): Boolean!
@@ -432,6 +471,27 @@ databaseStatus: async (
   };
 },
 
+
+    myProfile: async (
+      _parent: unknown,
+      _args: unknown,
+      context: GraphQLContext,
+    ) => {
+      const user = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
+
+      if (!user) return null;
+
+      const profile = await context.prisma.user_profiles.findUnique({
+        where: {
+          user_id: user.id,
+        },
+      });
+
+      return mapProfile(user, profile);
+    },
 
     currentUser: async (
       _parent: unknown,
@@ -973,6 +1033,52 @@ ideas: async (
     },
   },
   Mutation: {
+    updateProfile: async (
+      _parent: unknown,
+      args: { input: ProfileInput },
+      context: GraphQLContext,
+    ) => {
+      const user = await getCurrentUser(
+        context.pool,
+        context.sessionToken,
+      );
+
+      if (!user) {
+        throw new Error('Authentication required.');
+      }
+
+      const normalized = normalizeProfile(args.input);
+
+      return context.prisma.$transaction(async (tx) => {
+        const updatedUser = await tx.users.update({
+          where: {
+            id: user.id,
+          },
+          data: {
+            name: normalized.name,
+            updated_at: new Date(),
+          },
+          select: {
+            id: true,
+            name: true,
+          },
+        });
+
+        const profile = await tx.user_profiles.upsert({
+          where: {
+            user_id: user.id,
+          },
+          create: {
+            user_id: user.id,
+            ...normalized.data,
+          },
+          update: normalized.data,
+        });
+
+        return mapProfile(updatedUser, profile);
+      });
+    },
+
     register: async (
       _parent: unknown,
       args: {
